@@ -1,0 +1,32 @@
+* Generic Ngspice-native Behavioral Macro-Model for NE5532 Dual Op-Amp
+* Suitable for DC, AC, Transient, and Output Swing Clipping verification
+*
+* Single-channel subcircuit pins: IN+ IN- VCC+ VCC- OUT
+.SUBCKT NE5532_CH INP INM VCCP VCCM OUT
+* Input differential resistance (~300k typ) & input bias current (~200nA)
+RIN  INP INM 300k
+IBP  INP 0   200n
+IBM  INM 0   200n
+
+* Open-loop gain (~100dB = 1e5) + Dominant pole (~100Hz -> GBW ~10MHz)
+G1   0   N1  INP INM 1e-1
+RP1  N1  0   1e6
+CP1  N1  0   1.59n
+
+* Output swing clamping (NE5532 is non-rail-to-rail, ~2V headroom per rail)
+* Soft clamp via behavioral source referenced to VCCP/VCCM
+B_CLAMP N2 0 V = min(max(V(N1), V(VCCM) + 2.0), V(VCCP) - 2.0)
+
+* Output stage resistance (~0.3 ohm closed-loop / ~30 ohm open-loop)
+ROUT N2  OUT 30
+
+* Quiescent supply current (~4mA per channel)
+IQ   VCCP VCCM 4m
+.ENDS NE5532_CH
+
+* 8-Pin Dual Op-Amp Package (SOIC-8 / DIP-8 standard pinout)
+* Pin 1: OUTA, 2: INA-, 3: INA+, 4: VCC-, 5: INB+, 6: INB-, 7: OUTB, 8: VCC+
+.SUBCKT NE5532 1 2 3 4 5 6 7 8
+XA 3 2 8 4 1 NE5532_CH
+XB 5 6 8 4 7 NE5532_CH
+.ENDS NE5532

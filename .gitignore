@@ -1,0 +1,27 @@
+# 工具链二进制与大体积依赖（models/ 不隔离）
+Bun/
+ngspice/
+
+# TypeScript / Bun
+node_modules/
+.bun/
+ts/dist/
+ts/.tscircuit/
+
+# Rust / Cargo
+rust-sim/target/
+target/
+Cargo.lock
+
+# 仿真与构建临时产物
+*.raw
+*.log
+*.tmp
+out/
+examples/**/out/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
