@@ -1,6 +1,12 @@
-# 工具链二进制与大体积依赖（models/ 不隔离）
+# 工具链二进制与大体积数据（models/ 不隔离）
 Bun/
 ngspice/
+parts_db/*.sqlite
+parts_db/*.db
+parts_db/*.db-wal
+parts_db/*.db-shm
+parts_db/*.gz
+parts_db/*.zip
 
 # TypeScript / Bun
 node_modules/

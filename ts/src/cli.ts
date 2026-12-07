@@ -23,7 +23,7 @@ async function cmdBuild(exampleDir: string) {
     (item) => typeof item.type === "string" && item.type.startsWith("source_")
   );
 
-  // 静态 ERC 错误检查（仅拦截逻辑/原理图错误，忽略未绑定物理封装的 pcb_missing_footprint_error）
+  // 静态 ERC 检查（仅拦截逻辑/原理图错误，忽略未绑定物理封装的 pcb_missing_footprint_error）
   const ercErrors = circuitJson.filter(
     (item) =>
       typeof item.type === "string" &&
@@ -39,14 +39,19 @@ async function cmdBuild(exampleDir: string) {
   fs.writeFileSync(circuitPath, JSON.stringify(circuitJson, null, 2), "utf-8");
   fs.writeFileSync(sourcePath, JSON.stringify(sourceOnly, null, 2), "utf-8");
 
-  const summary = {
-    example: mod.name,
-    total_elements: circuitJson.length,
-    source_elements: sourceOnly.length,
-    erc_errors: ercErrors.length,
-    outputs: { circuitPath, sourcePath },
-  };
-  console.log(JSON.stringify(summary, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        example: mod.name,
+        total_elements: circuitJson.length,
+        source_elements: sourceOnly.length,
+        erc_errors: ercErrors.length,
+        outputs: { circuitPath, sourcePath },
+      },
+      null,
+      2
+    )
+  );
 
   if (ercErrors.length > 0) {
     console.error("ERC Errors:", JSON.stringify(ercErrors, null, 2));
@@ -54,51 +59,10 @@ async function cmdBuild(exampleDir: string) {
   }
 }
 
-async function cmdSvg(exampleDir: string) {
-  const { circuitJsonToYosys, renderYosysToSvg } = await import(
-    "./exporters/yosys-svg.ts"
-  );
-  const absDir = path.resolve(exampleDir);
-  const outDir = path.join(absDir, "schematic", "out");
-  const sourcePath = path.join(outDir, "source.json");
-  if (!fs.existsSync(sourcePath)) {
-    throw new Error(`找不到 ${sourcePath}，请先执行 build`);
-  }
-
-  const sourceJson = JSON.parse(fs.readFileSync(sourcePath, "utf-8"));
-  const moduleName = path.basename(absDir);
-  const yosysJson = circuitJsonToYosys(sourceJson, moduleName);
-
-  const yosysPath = path.join(outDir, "yosys.json");
-  const svgPath = path.join(outDir, "schematic.svg");
-  const htmlPath = path.join(outDir, "preview.html");
-
-  fs.writeFileSync(yosysPath, JSON.stringify(yosysJson, null, 2), "utf-8");
-  await renderYosysToSvg(yosysPath, moduleName, svgPath, htmlPath);
-
-  console.log(
-    JSON.stringify(
-      {
-        example: moduleName,
-        outputs: { yosysPath, svgPath, htmlPath },
-      },
-      null,
-      2
-    )
-  );
-}
-
 const [cmd, exampleDir] = process.argv.slice(2);
-if (!cmd || !exampleDir) {
-  console.error("用法: bun run src/cli.ts <build|svg> <example_dir>");
+if (cmd !== "build" || !exampleDir) {
+  console.error("用法: bun run src/cli.ts build <example_dir>");
   process.exit(1);
 }
 
-if (cmd === "build") {
-  await cmdBuild(exampleDir);
-} else if (cmd === "svg") {
-  await cmdSvg(exampleDir);
-} else {
-  console.error(`未知命令: ${cmd}`);
-  process.exit(1);
-}
+await cmdBuild(exampleDir);
