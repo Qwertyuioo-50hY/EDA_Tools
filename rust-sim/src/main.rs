@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use rust_sim::config::SimConfig;
+use rust_sim::lceda::LcedaClient;
 use rust_sim::netlist::{filter_source_layer, generate_spice_netlist};
 use rust_sim::runner::{evaluate_checks, parse_metrics, run_ngspice_batch};
 use std::env;
@@ -12,6 +13,10 @@ fn main() -> Result<()> {
         eprintln!("用法:");
         eprintln!("  rust-sim run <example_dir> [workspace_root]");
         eprintln!("  rust-sim filter <circuit.json> <source.json>");
+        eprintln!("  rust-sim eda doctor");
+        eprintln!("  rust-sim eda sessions");
+        eprintln!("  rust-sim eda env");
+        eprintln!("  rust-sim eda lookup <C编号1> [C编号2 ...]");
         std::process::exit(1);
     }
 
@@ -82,6 +87,34 @@ fn main() -> Result<()> {
             let filtered = filter_source_layer(&val)?;
             fs::write(&args[3], serde_json::to_string_pretty(&filtered)?)?;
             println!("已提取 {} 条 source_* 元素", filtered.len());
+        }
+        "eda" => {
+            let client = LcedaClient::new();
+            match args[2].as_str() {
+                "doctor" => {
+                    let info = client.doctor()?;
+                    println!("{}", serde_json::to_string_pretty(&info)?);
+                }
+                "sessions" => {
+                    let list = client.list_sessions()?;
+                    println!("{}", serde_json::to_string_pretty(&list)?);
+                }
+                "env" => {
+                    let sid = client.active_session_id()?;
+                    let info = client.env_info(&sid)?;
+                    println!("{}", serde_json::to_string_pretty(&info)?);
+                }
+                "lookup" => {
+                    if args.len() < 4 {
+                        bail!("用法: rust-sim eda lookup <C编号1> [C编号2 ...]");
+                    }
+                    let sid = client.active_session_id()?;
+                    let ids = &args[3..];
+                    let res = client.lookup_lcsc_ids(&sid, ids)?;
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                }
+                other => bail!("未知 eda 子命令: {}", other),
+            }
         }
         other => bail!("未知子命令: {}", other),
     }
