@@ -1,0 +1,22 @@
+{
+  "description": "NE5532 双运放（前级1:1反相加法器 + 后级5.1x反相放大器）可调参数",
+  "power": {
+    "C_bulk_pos": "10uF",
+    "C_dec_pos": "100nF",
+    "C_bulk_neg": "10uF",
+    "C_dec_neg": "100nF",
+    "R_gnd_bridge": "0.01ohm"
+  },
+  "adder": {
+    "R1": "10k",
+    "R2": "10k",
+    "R3": "10k",
+    "R_bal1": "3.3k"
+  },
+  "inverter_amp": {
+    "R4": "10k",
+    "R5": "51k",
+    "R_bal2": "8.2k",
+    "C_comp": "22pF"
+  }
+}

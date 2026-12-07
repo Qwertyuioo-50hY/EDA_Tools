@@ -1,0 +1,57 @@
+{
+  "circuit_name": "ne5532_amp",
+  "ground_nets": ["AGND", "GND"],
+  "models": [
+    "models/NE5532.lib"
+  ],
+  "ic_models": {
+    "U1": {
+      "subckt": "NE5532",
+      "pin_order": ["1", "2", "3", "4", "5", "6", "7", "8"]
+    }
+  },
+  "sources": [
+    {
+      "name": "VCC_SRC",
+      "pos": "VCC_5V",
+      "neg": "0",
+      "dc": "5",
+      "ripple_sin": { "offset": 5.0, "amp": 0.025, "freq": 100000 }
+    },
+    {
+      "name": "VEE_SRC",
+      "pos": "VEE_N5V",
+      "neg": "0",
+      "dc": "-5",
+      "ripple_sin": { "offset": -5.0, "amp": 0.025, "freq": 100000 }
+    },
+    {
+      "name": "VIN1_SRC",
+      "pos": "VIN1",
+      "neg": "0",
+      "dc": "0",
+      "ac": "1",
+      "sin": { "offset": 0.0, "amp": 0.1, "freq": 1000 }
+    },
+    {
+      "name": "VIN2_SRC",
+      "pos": "VIN2",
+      "neg": "0",
+      "dc": "0",
+      "ac": "0",
+      "sin": { "offset": 0.0, "amp": 0.1, "freq": 3000 }
+    }
+  ],
+  "probes": {
+    "output_net": "VOUT",
+    "mid_net": "VMID"
+  },
+  "checks": {
+    "dc_offset_max_v": 0.01,
+    "ac_gain_1k_db_min": 13.5,
+    "ac_gain_1k_db_max": 14.8,
+    "tran_vout_peak_max_v": 2.5,
+    "tran_vout_pp_min_v": 1.5,
+    "tran_vout_pp_max_v": 2.3
+  }
+}
