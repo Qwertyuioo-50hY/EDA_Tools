@@ -11,6 +11,17 @@
       "tolerance": 0.2,
       "voltage_v": 25.0
     },
+    "capacitor:1.000000e-5|pkg=0805|v=16|tol=0.2|lceda": {
+      "lcsc_id": "C15850",
+      "mfr": "CL21A106KAYNNNE",
+      "package": "0805",
+      "description": "10uF 25V X5R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "price_usd": 0.0773,
+      "stock": -1,
+      "is_basic": true,
+      "tolerance": 0.1,
+      "voltage_v": 25.0
+    },
     "capacitor:1.000000e-7|pkg=0805|v=16|tol=0.2": {
       "lcsc_id": "C28378",
       "mfr": "0805F104M500NT",
@@ -22,7 +33,29 @@
       "tolerance": 0.2,
       "voltage_v": 50.0
     },
+    "capacitor:1.000000e-7|pkg=0805|v=16|tol=0.2|lceda": {
+      "lcsc_id": "C49678",
+      "mfr": "CC0805KRX7R9BB104",
+      "package": "0805",
+      "description": "100nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "price_usd": 0.015,
+      "stock": -1,
+      "is_basic": true,
+      "tolerance": 0.1,
+      "voltage_v": 50.0
+    },
     "capacitor:2.200000e-11|pkg=0805|v=16|tol=0.2": {
+      "lcsc_id": "C107123",
+      "mfr": "CC0805JRNPOBBN220",
+      "package": "0805",
+      "description": "22pF 500V NP0 ±5% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "price_usd": 0.0121,
+      "stock": 22127,
+      "is_basic": false,
+      "tolerance": 0.05,
+      "voltage_v": 500.0
+    },
+    "capacitor:2.200000e-11|pkg=0805|v=16|tol=0.2|lceda": {
       "lcsc_id": "C107123",
       "mfr": "CC0805JRNPOBBN220",
       "package": "0805",
@@ -44,7 +77,29 @@
       "tolerance": null,
       "voltage_v": null
     },
+    "chip:U1:NE5532|chip|lceda": {
+      "lcsc_id": "C7426",
+      "mfr": "NE5532DR",
+      "package": "SOIC-8",
+      "description": "-15V~15V 0℃~+70℃ 100dB 10MHz 10nA 16mA 1uA 2 30V 38mA 500uV 5nV/√Hz@1kHz 5uV/℃ 9V/us SOIC-8 Operational Amplifier ROHS",
+      "price_usd": 0.1064,
+      "stock": 200046,
+      "is_basic": true,
+      "tolerance": null,
+      "voltage_v": null
+    },
     "resistor:1.000000e-2|pkg=0805|tol=0.01": {
+      "lcsc_id": "C22450688",
+      "mfr": "HoYLR0805-1/2W-10mR-1%",
+      "package": "0805",
+      "description": "",
+      "price_usd": 0.0487,
+      "stock": 6300,
+      "is_basic": false,
+      "tolerance": 0.01,
+      "voltage_v": null
+    },
+    "resistor:1.000000e-2|pkg=0805|tol=0.01|lceda": {
       "lcsc_id": "C22450688",
       "mfr": "HoYLR0805-1/2W-10mR-1%",
       "package": "0805",
@@ -66,6 +121,17 @@
       "tolerance": 0.01,
       "voltage_v": null
     },
+    "resistor:1.000000e4|pkg=0805|tol=0.01|lceda": {
+      "lcsc_id": "C237755",
+      "mfr": "RMCF0805FT10K0",
+      "package": "0805",
+      "description": "-55℃~+155℃ 10kΩ 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS",
+      "price_usd": 0.0071,
+      "stock": 33791,
+      "is_basic": false,
+      "tolerance": 0.01,
+      "voltage_v": null
+    },
     "resistor:3.300000e3|pkg=0805|tol=0.01": {
       "lcsc_id": "C3152201",
       "mfr": "SC0805F3301F4ANRH",
@@ -74,6 +140,17 @@
       "price_usd": 0.0009,
       "stock": -1,
       "is_basic": false,
+      "tolerance": 0.01,
+      "voltage_v": null
+    },
+    "resistor:3.300000e3|pkg=0805|tol=0.01|lceda": {
+      "lcsc_id": "C26010",
+      "mfr": "0805W8F3301T5E",
+      "package": "0805",
+      "description": "-55℃~+155℃ 125mW 150V 3.3kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS",
+      "price_usd": 0.0032,
+      "stock": -1,
+      "is_basic": true,
       "tolerance": 0.01,
       "voltage_v": null
     },
@@ -88,6 +165,17 @@
       "tolerance": 0.01,
       "voltage_v": null
     },
+    "resistor:5.100000e4|pkg=0805|tol=0.01|lceda": {
+      "lcsc_id": "C17737",
+      "mfr": "0805W8F5102T5E",
+      "package": "0805",
+      "description": "-55℃~+155℃ 125mW 150V 51kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS",
+      "price_usd": 0.0037,
+      "stock": -1,
+      "is_basic": true,
+      "tolerance": 0.01,
+      "voltage_v": null
+    },
     "resistor:8.200000e3|pkg=0805|tol=0.01": {
       "lcsc_id": "C5356218",
       "mfr": "SC0805F8201F4ANRH",
@@ -96,6 +184,17 @@
       "price_usd": 0.0009,
       "stock": -1,
       "is_basic": false,
+      "tolerance": 0.01,
+      "voltage_v": null
+    },
+    "resistor:8.200000e3|pkg=0805|tol=0.01|lceda": {
+      "lcsc_id": "C17828",
+      "mfr": "0805W8F8201T5E",
+      "package": "0805",
+      "description": "-55℃~+155℃ 125mW 150V 8.2kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS",
+      "price_usd": 0.0024,
+      "stock": -1,
+      "is_basic": true,
       "tolerance": 0.01,
       "voltage_v": null
     }

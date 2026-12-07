@@ -108,13 +108,14 @@ fn get_json_with_retry<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T> {
     bail!("请求 jlcsearch 失败 ({}): {:?}", url, last_err)
 }
 
-/// 检索最便宜且满足封装/精度/库存要求的电阻
-pub fn search_resistor(
+/// 检索满足封装/精度/库存要求的电阻候选列表（优先基础库，再按价格从低到高）
+pub fn search_resistor_candidates(
     ohms: f64,
     package: &str,
     max_tol: f64,
     min_stock: i64,
-) -> Result<SelectedPart> {
+    limit: usize,
+) -> Result<Vec<SelectedPart>> {
     // 0.01Ω 等极小桥接电阻按实际值查，若无结果自动回退 0Ω 跳线电阻
     let candidates_ohms = if ohms <= 0.05 {
         vec![ohms, 0.0]
@@ -143,7 +144,6 @@ pub fn search_resistor(
                 continue;
             }
             let tol = item.tolerance_fraction;
-            // 0Ω 跳线电阻不卡精度；其余按 max_tol 过滤
             if target_r > 0.0 {
                 if let Some(t) = tol {
                     if t > max_tol + 1e-9 {
@@ -177,16 +177,21 @@ pub fn search_resistor(
             fallback_valid
         };
 
-        // 价格越低越好，同价时库存多的优先
+        // 优先立创基础库（100% 嘉立创自带器件），再按价格从低到高
         valid.sort_by(|a, b| {
-            a.price_usd
-                .partial_cmp(&b.price_usd)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            b.is_basic
+                .cmp(&a.is_basic)
+                .then_with(|| {
+                    a.price_usd
+                        .partial_cmp(&b.price_usd)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .then_with(|| b.stock.cmp(&a.stock))
         });
 
-        if let Some(best) = valid.into_iter().next() {
-            return Ok(best);
+        if !valid.is_empty() {
+            valid.truncate(limit);
+            return Ok(valid);
         }
     }
 
@@ -199,14 +204,15 @@ pub fn search_resistor(
     )
 }
 
-/// 检索最便宜且满足封装/耐压/精度/库存要求的电容
-pub fn search_capacitor(
+/// 检索满足封装/耐压/精度/库存要求的电容候选列表（优先基础库，再按价格从低到高）
+pub fn search_capacitor_candidates(
     farads: f64,
     package: &str,
     min_voltage: f64,
     max_tol: f64,
     min_stock: i64,
-) -> Result<SelectedPart> {
+    limit: usize,
+) -> Result<Vec<SelectedPart>> {
     let url = format!(
         "{}/capacitors/list.json?package={}&capacitance={:e}",
         BASE_URL, package, farads
@@ -252,18 +258,27 @@ pub fn search_capacitor(
     };
 
     valid.sort_by(|a, b| {
-        a.price_usd
-            .partial_cmp(&b.price_usd)
-            .unwrap_or(std::cmp::Ordering::Equal)
+        b.is_basic
+            .cmp(&a.is_basic)
+            .then_with(|| {
+                a.price_usd
+                    .partial_cmp(&b.price_usd)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .then_with(|| b.stock.cmp(&a.stock))
     });
 
-    valid.into_iter().next().with_context(|| {
-        format!(
+    if valid.is_empty() {
+        bail!(
             "未找到满足条件的电容: {:e}F, 封装={}, 耐压>={}V, 库存>={}",
-            farads, package, min_voltage, min_stock
-        )
-    })
+            farads,
+            package,
+            min_voltage,
+            min_stock
+        );
+    }
+    valid.truncate(limit);
+    Ok(valid)
 }
 
 /// 检索芯片（按指定 C 编号优先，否则按最低现货价格）

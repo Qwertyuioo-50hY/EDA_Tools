@@ -6,7 +6,9 @@ mod lceda;
 use anyhow::{bail, Context, Result};
 use cache::BomCache;
 use config::BomRules;
-use jlcsearch::{search_capacitor, search_chip, search_resistor, SelectedPart};
+use jlcsearch::{
+    search_capacitor_candidates, search_chip, search_resistor_candidates, SelectedPart,
+};
 use lceda::{batch_bind_lcsc_ids, LcedaBinding};
 use serde::Serialize;
 use serde_json::Value;
@@ -195,29 +197,29 @@ fn main() -> Result<()> {
     let groups = aggregate_components(&source_val)?;
     let mut cache = BomCache::load(&cache_path);
 
-    let mut resolved_parts: Vec<(BomGroup, SelectedPart)> = Vec::new();
+    let mut candidate_groups: Vec<(BomGroup, String, Vec<SelectedPart>)> = Vec::new();
 
     for grp in groups {
         let cache_key = match grp.kind.as_str() {
             "resistor" => format!(
-                "{}|pkg={}|tol={}",
+                "{}|pkg={}|tol={}|lceda",
                 grp.key, rules.resistor.package, rules.resistor.max_tolerance
             ),
             "capacitor" => format!(
-                "{}|pkg={}|v={}|tol={}",
+                "{}|pkg={}|v={}|tol={}|lceda",
                 grp.key,
                 rules.capacitor.package,
                 rules.capacitor.min_voltage,
                 rules.capacitor.max_tolerance
             ),
-            "chip" => format!("{}|chip", grp.key),
+            "chip" => format!("{}|chip|lceda", grp.key),
             _ => grp.key.clone(),
         };
 
-        let part = if !refresh && cache.entries.contains_key(&cache_key) {
-            cache.entries.get(&cache_key).unwrap().clone()
+        let cands = if !refresh && cache.entries.contains_key(&cache_key) {
+            vec![cache.entries.get(&cache_key).unwrap().clone()]
         } else {
-            let found = match grp.kind.as_str() {
+            match grp.kind.as_str() {
                 "resistor" => {
                     let ohms = grp.numeric_value.unwrap();
                     let tol = if ohms <= 0.05 {
@@ -225,44 +227,44 @@ fn main() -> Result<()> {
                     } else {
                         rules.resistor.max_tolerance
                     };
-                    search_resistor(ohms, &rules.resistor.package, tol, rules.min_stock)?
+                    search_resistor_candidates(ohms, &rules.resistor.package, tol, rules.min_stock, 8)?
                 }
                 "capacitor" => {
                     let farads = grp.numeric_value.unwrap();
-                    search_capacitor(
+                    search_capacitor_candidates(
                         farads,
                         &rules.capacitor.package,
                         rules.capacitor.min_voltage,
                         rules.capacitor.max_tolerance,
                         rules.min_stock,
+                        8,
                     )?
                 }
                 "chip" => {
                     let des = grp.chip_name.as_deref().unwrap_or("");
-                    if let Some(rule) = rules.chips.get(des) {
+                    let found = if let Some(rule) = rules.chips.get(des) {
                         search_chip(&rule.query, rule.preferred_lcsc.as_deref(), rules.min_stock)?
                     } else {
                         search_chip(&grp.display_value, None, rules.min_stock)?
-                    }
+                    };
+                    vec![found]
                 }
                 other => bail!("暂不支持的器件类型: {}", other),
-            };
-            cache.entries.insert(cache_key, found.clone());
-            found
+            }
         };
 
-        resolved_parts.push((grp, part));
+        candidate_groups.push((grp, cache_key, cands));
     }
 
-    cache.save(&cache_path)?;
-
-    // 批量调用嘉立创 CLI 绑定 deviceUuid / symbolUuid / footprintUuid
+    // 批量调用嘉立创 CLI 校验候选列表，优先选用嘉立创系统库自带且价格最低的料号
     let lceda_map = if rules.bind_lceda && !no_lceda {
-        let ids: Vec<String> = resolved_parts
+        let mut all_ids: Vec<String> = candidate_groups
             .iter()
-            .map(|(_, p)| p.lcsc_id.clone())
+            .flat_map(|(_, _, cands)| cands.iter().map(|c| c.lcsc_id.clone()))
             .collect();
-        match batch_bind_lcsc_ids(&ids) {
+        all_ids.sort();
+        all_ids.dedup();
+        match batch_bind_lcsc_ids(&all_ids) {
             Ok(m) => m,
             Err(e) => {
                 eprintln!("[WARN] 嘉立创 CLI 绑定跳过: {}", e);
@@ -272,6 +274,19 @@ fn main() -> Result<()> {
     } else {
         std::collections::HashMap::new()
     };
+
+    let mut resolved_parts: Vec<(BomGroup, SelectedPart)> = Vec::new();
+    for (grp, cache_key, cands) in candidate_groups {
+        let chosen = cands
+            .iter()
+            .find(|c| lceda_map.contains_key(&c.lcsc_id))
+            .cloned()
+            .unwrap_or_else(|| cands[0].clone());
+        cache.entries.insert(cache_key, chosen.clone());
+        resolved_parts.push((grp, chosen));
+    }
+
+    cache.save(&cache_path)?;
 
     let mut items = Vec::new();
     let mut total_usd = 0.0;
