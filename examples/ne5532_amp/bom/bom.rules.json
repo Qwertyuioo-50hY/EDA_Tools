@@ -1,0 +1,21 @@
+{
+  "usd_to_cny": 7.25,
+  "min_stock": 100,
+  "bind_lceda": true,
+  "resistor": {
+    "package": "0805",
+    "max_tolerance": 0.01,
+    "low_ohm_max_tolerance": 0.05
+  },
+  "capacitor": {
+    "package": "0805",
+    "min_voltage": 16,
+    "max_tolerance": 0.2
+  },
+  "chips": {
+    "U1": {
+      "query": "NE5532DR",
+      "preferred_lcsc": "C7426"
+    }
+  }
+}

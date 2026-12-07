@@ -16,6 +16,7 @@ ts/.tscircuit/
 
 # Rust / Cargo
 rust-sim/target/
+rust-bom/target/
 target/
 Cargo.lock
 
