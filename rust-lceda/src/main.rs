@@ -501,13 +501,64 @@ return {
 };
 "#;
 
-const LCEDA_ROUTE_JS: &str = r#"
-const { router } = __CLI__.args;
+const LCEDA_APPLY_PLACEMENT_JS: &str = r#"
+const { placements } = __CLI__.args;
+const map = new Map();
+for (const p of placements || []) {
+  map.set(p.designator, p);
+}
 
-// 1. 清除旧布线并执行全板自动布线
 try {
   await eda.pcb_Document.clearRouting();
 } catch (_) {}
+
+const comps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+let moved = 0;
+for (const c of comps) {
+  const des = String(c.getState_Designator() || '');
+  const target = map.get(des);
+  if (!target) continue;
+  c.setState_X(target.x);
+  c.setState_Y(target.y);
+  c.setState_Rotation(target.rotation || 0);
+  await c.done();
+  moved++;
+}
+
+const saved = await eda.pcb_Document.save();
+return { moved, total: comps.length, saved };
+"#;
+
+const LCEDA_ROUTE_JS: &str = r#"
+const { router, preroutes } = __CLI__.args;
+
+// 1. 清除所有旧走线与过孔（含之前锁定的预布线）
+try {
+  await eda.pcb_Document.clearRouting();
+  const oldLines = (await eda.pcb_PrimitiveLine.getAll()) || [];
+  const delIds = oldLines
+    .filter(l => { const ly = Number(l.getState_Layer()); return ly === 1 || ly === 2; })
+    .map(l => l.getState_PrimitiveId());
+  if (delIds.length > 0) await eda.pcb_PrimitiveLine.delete(delIds);
+} catch (_) {}
+
+// 1.5 若存在特殊线预布方案（如去耦电源 20 mil 短线），先绘制并锁定
+let preroutedCount = 0;
+for (const seg of preroutes || []) {
+  try {
+    const line = await eda.pcb_PrimitiveLine.create(
+      seg.net,
+      seg.layer,
+      seg.x1,
+      seg.y1,
+      seg.x2,
+      seg.y2,
+      seg.width,
+      true
+    );
+    if (line) preroutedCount++;
+  } catch (_) {}
+}
 
 const routeOk = await eda.pcb_Document.autoRouting();
 
@@ -586,6 +637,7 @@ const tracks = (await eda.pcb_PrimitiveLine.getAll()) || [];
 const vias = (await eda.pcb_PrimitiveVia.getAll()) || [];
 
 return {
+  preroutedCount,
   routeOk,
   pourCreated,
   pourRebuilt,
@@ -665,14 +717,28 @@ fn main() -> Result<()> {
             fs::write(pcb_out.join("apply_rules_report.json"), &out_str)?;
             println!("{}", out_str);
         }
+        "apply-placement" => {
+            let p_path = pcb_out.join("placement.json");
+            let p_val: Value = serde_json::from_str(
+                &fs::read_to_string(&p_path)
+                    .with_context(|| format!("读取 {:?} 失败，请先运行 rust-place optimize", p_path))?,
+            )?;
+            let val = invoke_js(LCEDA_APPLY_PLACEMENT_JS, Some(&p_val), "60000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("apply_placement_report.json"), &out_str)?;
+            println!("{}", out_str);
+        }
         "route" => {
+            let plan_path = pcb_out.join("route_plan.json");
             let rules_path = example_dir.join("rules/out/rules.native.json");
-            let rules_val: Value = if rules_path.exists() {
+            let payload: Value = if plan_path.exists() {
+                serde_json::from_str(&fs::read_to_string(&plan_path)?)?
+            } else if rules_path.exists() {
                 serde_json::from_str(&fs::read_to_string(&rules_path)?)?
             } else {
-                json!({ "router": {} })
+                json!({ "router": {}, "preroutes": [] })
             };
-            let val = invoke_js(LCEDA_ROUTE_JS, Some(&rules_val), "300000")?;
+            let val = invoke_js(LCEDA_ROUTE_JS, Some(&payload), "300000")?;
             let out_str = serde_json::to_string_pretty(&val)?;
             fs::write(pcb_out.join("route_report.json"), &out_str)?;
             println!("{}", out_str);
