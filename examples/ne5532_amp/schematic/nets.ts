@@ -1,19 +1,19 @@
 import { defineNets } from "../../../ts/src/core/index.tsx";
 
 export const NETS = defineNets([
-  // 电源与地
-  "VCC_5V",
-  "VEE_N5V",
+  // 电源与地（简洁命名）
+  "P5V",
+  "N5V",
   "AGND",
   "GND",
   // 信号输入/输出
-  "VIN1",
-  "VIN2",
-  "VMID",
-  "VOUT",
-  // 运放内部连接节点（模块间通过网络标签解耦）
-  "U1A_IN_N",
-  "U1A_IN_P",
-  "U1B_IN_N",
-  "U1B_IN_P",
+  "IN1",
+  "IN2",
+  "MID",
+  "OUT",
+  // 运放引脚节点
+  "INA_N",
+  "INA_P",
+  "INB_N",
+  "INB_P",
 ] as const);

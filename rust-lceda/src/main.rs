@@ -502,7 +502,7 @@ return {
 "#;
 
 const LCEDA_APPLY_PLACEMENT_JS: &str = r#"
-const { placements } = __CLI__.args;
+const { placements, board_outline } = __CLI__.args;
 const map = new Map();
 for (const p of placements || []) {
   map.set(p.designator, p);
@@ -510,6 +510,15 @@ for (const p of placements || []) {
 
 try {
   await eda.pcb_Document.clearRouting();
+  const oldLines = (await eda.pcb_PrimitiveLine.getAll()) || [];
+  const delLineIds = oldLines
+    .filter(l => { const ly = Number(l.getState_Layer()); return ly === 1 || ly === 2; })
+    .map(l => l.getState_PrimitiveId());
+  if (delLineIds.length > 0) await eda.pcb_PrimitiveLine.delete(delLineIds);
+  const oldPours = (await eda.pcb_PrimitivePour.getAll()) || [];
+  for (const op of oldPours) {
+    await eda.pcb_PrimitivePour.delete(op.getState_PrimitiveId());
+  }
 } catch (_) {}
 
 const comps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
@@ -525,8 +534,50 @@ for (const c of comps) {
   moved++;
 }
 
+// 若提供 board_outline，则删除旧板框并在左下角原点 (0,0) 绘制带小圆角的新板框（层 11）
+let roundedOutlineCreated = false;
+if (board_outline) {
+  try {
+    const oldOutlines = (await eda.pcb_PrimitivePolyline.getAll(undefined, 11)) || [];
+    for (const ol of oldOutlines) {
+      await eda.pcb_PrimitivePolyline.delete(ol.getState_PrimitiveId());
+    }
+    const x0 = Number(board_outline.origin_x || 0);
+    const y0 = Number(board_outline.origin_y || 0);
+    const x1 = x0 + Number(board_outline.width || 1600);
+    const y1 = y0 + Number(board_outline.height || 1200);
+    const r = Math.min(Number(board_outline.corner_radius_mil || 80), (x1 - x0) / 4, (y1 - y0) / 4);
+
+    // 用分段圆弧点近似 4 个 90° 小圆角，确保闭合平滑且兼容所有版本
+    const pts = [];
+    const addCorner = (cx, cy, startDeg, endDeg) => {
+      const steps = 6;
+      for (let i = 0; i <= steps; i++) {
+        const rad = (startDeg + (endDeg - startDeg) * (i / steps)) * Math.PI / 180;
+        pts.push(Number((cx + r * Math.cos(rad)).toFixed(2)));
+        pts.push(Number((cy + r * Math.sin(rad)).toFixed(2)));
+      }
+    };
+    // 右下 -> 右上 -> 左上 -> 左下，最后闭合回起点
+    addCorner(x1 - r, y0 + r, -90, 0);
+    addCorner(x1 - r, y1 - r, 0, 90);
+    addCorner(x0 + r, y1 - r, 90, 180);
+    addCorner(x0 + r, y0 + r, 180, 270);
+    pts.push(pts[0], pts[1]);
+
+    const polySrc = [pts[0], pts[1], 'L', ...pts.slice(2)];
+    const poly = eda.pcb_MathPolygon.createPolygon(polySrc);
+    if (poly) {
+      await eda.pcb_PrimitivePolyline.create('', 11, poly, 10);
+      roundedOutlineCreated = true;
+    }
+  } catch (e) {
+    roundedOutlineCreated = false;
+  }
+}
+
 const saved = await eda.pcb_Document.save();
-return { moved, total: comps.length, saved };
+return { moved, total: comps.length, roundedOutlineCreated, board_outline, saved };
 "#;
 
 const LCEDA_ROUTE_JS: &str = r#"

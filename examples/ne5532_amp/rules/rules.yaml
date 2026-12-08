@@ -1,5 +1,17 @@
 board_name: ne5532_amp
 
+board:
+  origin: [0.0, 0.0]
+  corner_radius_mil: 80.0
+  margin_mil: 120.0
+
+grouping:
+  ignore_nets: ["GND", "AGND", "DGND", "PGND"]
+  pitch_x_mil: 150.0
+  pitch_y_mil: 120.0
+  group_gap_mil: 180.0
+  grid_mil: 50.0
+
 native:
   default_track_width_mil: 10.0
   default_clearance_mil: 8.0
@@ -7,7 +19,7 @@ native:
   via_drill_mil: 12.0
   net_classes:
     - name: POWER
-      nets: ["VCC_5V", "VEE_N5V"]
+      nets: ["P5V", "N5V"]
       track_width_mil: 20.0
       clearance_mil: 10.0
     - name: AGND_CLASS
@@ -15,7 +27,7 @@ native:
       track_width_mil: 20.0
       clearance_mil: 10.0
     - name: ANALOG_SIG
-      nets: ["VIN1", "VIN2", "VMID", "VOUT", "U1A_IN_N", "U1A_IN_P", "U1B_IN_N", "U1B_IN_P"]
+      nets: ["IN1", "IN2", "MID", "OUT", "INA_N", "INA_P", "INB_N", "INB_P"]
       track_width_mil: 10.0
       clearance_mil: 8.0
 
@@ -32,9 +44,9 @@ custom:
   decoupling_checks:
     - cap: C_DEC_POS
       target_ic: U1
-      net: VCC_5V
+      net: P5V
       max_dist_mil: 650.0
     - cap: C_DEC_NEG
       target_ic: U1
-      net: VEE_N5V
+      net: N5V
       max_dist_mil: 850.0

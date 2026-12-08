@@ -12,30 +12,30 @@
   },
   "sources": [
     {
-      "name": "VCC_SRC",
-      "pos": "VCC_5V",
+      "name": "P5V_SRC",
+      "pos": "P5V",
       "neg": "0",
       "dc": "5",
       "ripple_sin": { "offset": 5.0, "amp": 0.025, "freq": 100000 }
     },
     {
-      "name": "VEE_SRC",
-      "pos": "VEE_N5V",
+      "name": "N5V_SRC",
+      "pos": "N5V",
       "neg": "0",
       "dc": "-5",
       "ripple_sin": { "offset": -5.0, "amp": 0.025, "freq": 100000 }
     },
     {
-      "name": "VIN1_SRC",
-      "pos": "VIN1",
+      "name": "IN1_SRC",
+      "pos": "IN1",
       "neg": "0",
       "dc": "0",
       "ac": "1",
       "sin": { "offset": 0.0, "amp": 0.1, "freq": 1000 }
     },
     {
-      "name": "VIN2_SRC",
-      "pos": "VIN2",
+      "name": "IN2_SRC",
+      "pos": "IN2",
       "neg": "0",
       "dc": "0",
       "ac": "0",
@@ -43,8 +43,8 @@
     }
   ],
   "probes": {
-    "output_net": "VOUT",
-    "mid_net": "VMID"
+    "output_net": "OUT",
+    "mid_net": "MID"
   },
   "checks": {
     "dc_offset_max_v": 0.01,
