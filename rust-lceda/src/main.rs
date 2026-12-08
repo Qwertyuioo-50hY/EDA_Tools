@@ -116,7 +116,37 @@ fn run_lceda(args: &[&str], stdin_data: Option<&str>) -> Result<CliEnvelope> {
     Ok(env)
 }
 
-/// 从 source.json + bom.resolved.json 构建完整的器件放置与引脚网络映射计划
+fn active_session_id() -> Result<String> {
+    let sess_env = run_lceda(&["session", "list"], None)?;
+    let sessions: Vec<SessionInfo> = serde_json::from_value(sess_env.value)?;
+    sessions
+        .into_iter()
+        .find(|s| s.status == "alive")
+        .map(|s| s.session_id)
+        .ok_or_else(|| anyhow!("未找到存活的嘉立创 EDA 会话，请先打开嘉立创 EDA 专业版"))
+}
+
+fn invoke_js(js: &str, payload: Option<&Value>, timeout_ms: &str) -> Result<Value> {
+    let sid = active_session_id()?;
+    let payload_str = payload.map(|v| v.to_string());
+    let mut cli_args = vec![
+        "invoke",
+        "--session",
+        &sid,
+        "--code-file",
+        "-",
+        "--timeout",
+        timeout_ms,
+    ];
+    if let Some(ref s) = payload_str {
+        cli_args.push("--args");
+        cli_args.push(s.as_str());
+    }
+    let env = run_lceda(&cli_args, Some(js))?;
+    Ok(env.value)
+}
+
+/// 从 source.json + bom.resolved.json 构建器件放置与引脚网络映射计划
 fn build_component_plans(source_val: &Value, bom_val: &Value) -> Result<Vec<ComponentPlan>> {
     let arr = source_val.as_array().context("source.json 必须是数组")?;
     let mut uf = UnionFind::new();
@@ -170,7 +200,6 @@ fn build_component_plans(source_val: &Value, bom_val: &Value) -> Result<Vec<Comp
         root_to_net.entry(root).or_insert_with(|| name.clone());
     }
 
-    // 从 bom.resolved.json 构建 designator -> (lcsc_id, device_uuid, library_uuid, kind, value)
     let mut bom_by_des: HashMap<String, (String, String, String, String, String)> = HashMap::new();
     let bom_items = bom_val
         .get("items")
@@ -184,7 +213,7 @@ fn build_component_plans(source_val: &Value, bom_val: &Value) -> Result<Vec<Comp
         let duuid = lceda.get("device_uuid").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let luuid = lceda.get("library_uuid").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if duuid.is_empty() || luuid.is_empty() {
-            bail!("BOM 料号 {} 的嘉立创 device_uuid/library_uuid 为空", lcsc_id);
+            bail!("BOM 料号 {} 的嘉立创 UUID 为空", lcsc_id);
         }
         if let Some(des_arr) = bi.get("designators").and_then(|v| v.as_array()) {
             for d in des_arr {
@@ -242,15 +271,12 @@ fn build_component_plans(source_val: &Value, bom_val: &Value) -> Result<Vec<Comp
 
 const LCEDA_BUILD_JS: &str = r#"
 const { projectName, components } = __CLI__.args;
-
-// 1. 创建并打开新工程
 const projUuid = await eda.dmt_Project.createProject(projectName, projectName);
 if (!projUuid) throw new Error('createProject 失败: ' + projectName);
 const opened = await eda.dmt_Project.openProject(projUuid);
 if (!opened) throw new Error('openProject 失败: ' + projUuid);
 await eda.dmt_Project.waitForReady();
 
-// 2. 直接创建并打开 PCB 文档（完全跳过原理图）
 const pcbUuid = await eda.dmt_Pcb.createPcb();
 if (!pcbUuid) throw new Error('createPcb 失败');
 await eda.dmt_Project.waitForReady();
@@ -258,7 +284,6 @@ await eda.dmt_Project.waitForReady();
 const pcbTab = await eda.dmt_EditorControl.openDocument(pcbUuid);
 if (!pcbTab) throw new Error('打开 PCB 文档失败');
 
-// 3. 绘制规整矩形板框 (45mm x 35mm ≈ 1800 x 1400 mil，层 11 = BOARD_OUTLINE)
 const bx0 = 4000, by0 = 4000, bx1 = 5800, by1 = 5400;
 let boardOutlineCreated = false;
 try {
@@ -267,33 +292,25 @@ try {
     await eda.pcb_PrimitivePolyline.create('', 11, poly, 10);
     boardOutlineCreated = true;
   }
-} catch (_) {
-  boardOutlineCreated = false;
-}
+} catch (_) {}
 
-// 按功能模块分区预排初始坐标（单位: mil），方便在嘉立创内一眼看清模块结构
 const layoutCoords = {
-  // 上方电源滤波区
   C_BULK_POS:   [4350, 5150, 0],
   C_DEC_POS:    [4650, 5150, 0],
   C_BULK_NEG:   [5150, 5150, 0],
   C_DEC_NEG:    [5450, 5150, 0],
   R_GND_BRIDGE: [4900, 5150, 0],
-  // 中央双运放核心
   U1:           [4900, 4650, 0],
-  // 左侧前级反相加法器区
   R1:           [4300, 4800, 0],
   R2:           [4300, 4600, 0],
   R3:           [4550, 4700, 0],
   R_BAL1:       [4550, 4450, 0],
-  // 右侧后级反相放大器区
   R4:           [5250, 4750, 0],
   R5:           [5500, 4750, 0],
   C_COMP:       [5500, 4550, 0],
   R_BAL2:       [5250, 4450, 0],
 };
 
-// 4. 直接放置全部嘉立创原生封装，并将逻辑网表直接写入每个焊盘
 const placedSummary = [];
 let fallbackIdx = 0;
 
@@ -305,9 +322,8 @@ for (const c of components) {
   const rot = preset ? preset[2] : 0;
   fallbackIdx++;
 
-  // layer = 1 (EPCB_LayerId.TOP)
   const comp = await eda.pcb_PrimitiveComponent.create(devRef, 1, x, y, rot);
-  if (!comp) throw new Error('PCB 放置封装失败: ' + c.designator + ' (' + c.lcsc_id + ')');
+  if (!comp) throw new Error('PCB 放置封装失败: ' + c.designator);
   comp.setState_Designator(c.designator);
   await comp.done();
 
@@ -325,19 +341,16 @@ for (const c of components) {
   placedSummary.push({
     designator: c.designator,
     lcsc_id: c.lcsc_id,
-    x,
-    y,
+    x, y,
     pads_total: (pads || []).length,
     pads_bound: boundPads,
     expected_pins: Object.keys(c.pin_nets).length
   });
 }
 
-// 5. 获取网络列表、飞线与 PCB DRC 检查，并保存 PCB
 const allNets = await eda.pcb_Net.getAllNetsName();
 const ratlines = await eda.pcb_Document.getRatlines();
 const pcbCompIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId();
-const pcbDrcPassed = await eda.pcb_Drc.check(false, false, false);
 const pcbSaved = await eda.pcb_Document.save();
 
 return {
@@ -348,85 +361,324 @@ return {
   pcbComponentCount: Array.isArray(pcbCompIds) ? pcbCompIds.length : 0,
   netCount: Array.isArray(allNets) ? allNets.length : 0,
   nets: allNets,
-  ratlinesInfo: ratlines,
-  pcbDrcPassed,
+  ratlineCount: ratlines?.total ?? (ratlines?.items?.length || 0),
   pcbSaved,
   placedSummary
 };
 "#;
 
+const LCEDA_EXPORT_BOARD_JS: &str = r#"
+const nets = (await eda.pcb_Net.getAllNetsName()) || [];
+const compsRaw = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+const components = [];
+
+for (const c of compsRaw) {
+  const pid = c.getState_PrimitiveId();
+  const padsRaw = (await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(pid)) || [];
+  const pads = [];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of padsRaw) {
+    const px = Number(p.getState_X());
+    const py = Number(p.getState_Y());
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+    pads.push({
+      pad_number: String(p.getState_PadNumber()),
+      net: String(p.getState_Net() || ''),
+      x: px,
+      y: py
+    });
+  }
+  const margin = 15;
+  const bbox = pads.length > 0 ? {
+    min_x: minX - margin,
+    min_y: minY - margin,
+    max_x: maxX + margin,
+    max_y: maxY + margin
+  } : null;
+
+  components.push({
+    designator: String(c.getState_Designator() || ''),
+    x: Number(c.getState_X()),
+    y: Number(c.getState_Y()),
+    rotation: Number(c.getState_Rotation() || 0),
+    layer: Number(c.getState_Layer() || 1),
+    bbox,
+    pads
+  });
+}
+
+const linesRaw = (await eda.pcb_PrimitiveLine.getAll()) || [];
+const tracks = [];
+for (const l of linesRaw) {
+  const layer = Number(l.getState_Layer() || 0);
+  if (layer !== 1 && layer !== 2) continue;
+  tracks.push({
+    net: String(l.getState_Net() || ''),
+    layer,
+    x1: Number(l.getState_StartX()),
+    y1: Number(l.getState_StartY()),
+    x2: Number(l.getState_EndX()),
+    y2: Number(l.getState_EndY()),
+    width: Number(l.getState_LineWidth() || 10)
+  });
+}
+
+const viasRaw = (await eda.pcb_PrimitiveVia.getAll()) || [];
+const vias = viasRaw.map(v => ({
+  net: String(v.getState_Net() || ''),
+  x: Number(v.getState_X()),
+  y: Number(v.getState_Y()),
+  diameter: Number(v.getState_Diameter() || 24),
+  drill: Number(v.getState_HoleDiameter() || 12)
+}));
+
+const poursRaw = (await eda.pcb_PrimitivePour.getAll()) || [];
+const pours = poursRaw.map(p => ({
+  net: String(p.getState_Net() || ''),
+  layer: Number(p.getState_Layer() || 2),
+  name: String(p.getState_PourName() || '')
+}));
+
+// 计算板框包络
+let board_outline = { min_x: 4000, min_y: 4000, max_x: 5800, max_y: 5400 };
+try {
+  const polys = (await eda.pcb_PrimitivePolyline.getAll(undefined, 11)) || [];
+  let ox0 = Infinity, oy0 = Infinity, ox1 = -Infinity, oy1 = -Infinity;
+  for (const pl of polys) {
+    const poly = pl.getState_Polygon();
+    const src = poly?.getSource?.() || [];
+    for (let i = 0; i < src.length; i++) {
+      if (typeof src[i] === 'number' && typeof src[i + 1] === 'number') {
+        const vx = src[i], vy = src[i + 1];
+        if (vx < ox0) ox0 = vx;
+        if (vy < oy0) oy0 = vy;
+        if (vx > ox1) ox1 = vx;
+        if (vy > oy1) oy1 = vy;
+        i++;
+      }
+    }
+  }
+  if (isFinite(ox0) && isFinite(ox1)) {
+    board_outline = { min_x: ox0, min_y: oy0, max_x: ox1, max_y: oy1 };
+  }
+} catch (_) {}
+
+return {
+  board_outline,
+  nets,
+  components,
+  tracks,
+  vias,
+  pours
+};
+"#;
+
+const LCEDA_APPLY_RULES_JS: &str = r#"
+const { native } = __CLI__.args;
+const existingClasses = (await eda.pcb_Drc.getAllNetClasses()) || [];
+const appliedClasses = [];
+
+for (const nc of native.net_classes || []) {
+  try {
+    await eda.pcb_Drc.deleteNetClass(nc.name);
+  } catch (_) {}
+  const ok = await eda.pcb_Drc.createNetClass(nc.name, nc.nets, null);
+  appliedClasses.push({ name: nc.name, nets: nc.nets, created: !!ok });
+}
+
+const netClassesAfter = (await eda.pcb_Drc.getAllNetClasses()) || [];
+const currentConfigName = await eda.pcb_Drc.getCurrentRuleConfigurationName();
+const saved = await eda.pcb_Document.save();
+
+return {
+  currentConfigName,
+  appliedClasses,
+  totalNetClasses: netClassesAfter.length,
+  saved
+};
+"#;
+
+const LCEDA_ROUTE_JS: &str = r#"
+const { router } = __CLI__.args;
+
+// 1. 清除旧布线并执行全板自动布线
+try {
+  await eda.pcb_Document.clearRouting();
+} catch (_) {}
+
+const routeOk = await eda.pcb_Document.autoRouting();
+
+// 2. 若配置了铺铜（如底层 AGND 地平面），动态读取实际板框（或器件包络）自动铺铜并重建铜区
+let pourCreated = false;
+let pourRebuilt = false;
+if (router && router.pour_net && router.pour_layer) {
+  const oldPours = (await eda.pcb_PrimitivePour.getAll()) || [];
+  for (const op of oldPours) {
+    if (op.getState_Net() === router.pour_net && Number(op.getState_Layer()) === Number(router.pour_layer)) {
+      await eda.pcb_PrimitivePour.delete(op.getState_PrimitiveId());
+    }
+  }
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  try {
+    const polys = (await eda.pcb_PrimitivePolyline.getAll(undefined, 11)) || [];
+    for (const pl of polys) {
+      const src = pl.getState_Polygon()?.getSource?.() || [];
+      for (let i = 0; i < src.length; i++) {
+        if (typeof src[i] === 'number' && typeof src[i + 1] === 'number') {
+          if (src[i] < bx0) bx0 = src[i];
+          if (src[i + 1] < by0) by0 = src[i + 1];
+          if (src[i] > bx1) bx1 = src[i];
+          if (src[i + 1] > by1) by1 = src[i + 1];
+          i++;
+        }
+      }
+    }
+  } catch (_) {}
+  if (!isFinite(bx0) || !isFinite(bx1)) {
+    const comps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+    for (const c of comps) {
+      const cx = Number(c.getState_X()), cy = Number(c.getState_Y());
+      if (cx < bx0) bx0 = cx;
+      if (cy < by0) by0 = cy;
+      if (cx > bx1) bx1 = cx;
+      if (cy > by1) by1 = cy;
+    }
+    bx0 -= 120; by0 -= 120; bx1 += 120; by1 += 120;
+  } else {
+    bx0 += 20; by0 += 20; bx1 -= 20; by1 -= 20;
+  }
+  const poly = eda.pcb_MathPolygon.createPolygon([bx0, by0, 'L', bx1, by0, bx1, by1, bx0, by1, bx0, by0]);
+  if (poly) {
+    const pour = await eda.pcb_PrimitivePour.create(router.pour_net, router.pour_layer, poly);
+    pourCreated = !!pour;
+    if (pourCreated) {
+      await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+      pourRebuilt = true;
+    }
+  }
+}
+
+// 3. 保存 PCB 并运行完整 DRC 与 DFM 检查
+const saved = await eda.pcb_Document.save();
+const drcStrict = await eda.pcb_Drc.check(false, false, false);
+let drcDetailed = null;
+try {
+  drcDetailed = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
+} catch (e) {
+  drcDetailed = { error: String(e) };
+}
+
+let dfmResult = null;
+try {
+  const avail = await eda.pcb_Dfm.getDfmAvailability();
+  if (avail) {
+    dfmResult = await eda.pcb_Dfm.checkDfm();
+  }
+} catch (e) {
+  dfmResult = { skipped: String(e) };
+}
+
+const ratlines = await eda.pcb_Document.getRatlines();
+const tracks = (await eda.pcb_PrimitiveLine.getAll()) || [];
+const vias = (await eda.pcb_PrimitiveVia.getAll()) || [];
+
+return {
+  routeOk,
+  pourCreated,
+  pourRebuilt,
+  saved,
+  remainingRatlines: ratlines?.total ?? (ratlines?.items?.length || 0),
+  trackCount: tracks.length,
+  viaCount: vias.length,
+  drcPassed: drcStrict,
+  drcDetailed,
+  dfmResult
+};
+"#;
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
-    if args.len() < 3 || args[1] != "build-pcb" {
+    if args.len() < 3 {
         eprintln!("用法:");
-        eprintln!("  rust-lceda build-pcb <example_dir> [--project <project_name>]");
+        eprintln!("  rust-lceda build-pcb   <example_dir> [--project <name>]");
+        eprintln!("  rust-lceda export      <example_dir>");
+        eprintln!("  rust-lceda apply-rules <example_dir>");
+        eprintln!("  rust-lceda route       <example_dir>");
         std::process::exit(1);
     }
 
     let example_dir = Path::new(&args[2]);
-    let default_name = example_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("eda_project");
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs();
-    let project_name = args
-        .windows(2)
-        .find(|w| w[0] == "--project")
-        .map(|w| w[1].clone())
-        .unwrap_or_else(|| format!("{}_{}", default_name, ts % 100000));
+    let pcb_out = example_dir.join("pcb/out");
+    fs::create_dir_all(&pcb_out)?;
 
-    let source_path = example_dir.join("schematic/out/source.json");
-    let bom_path = example_dir.join("bom/out/bom.resolved.json");
+    match args[1].as_str() {
+        "build-pcb" => {
+            let default_name = example_dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("eda_project");
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            let project_name = args
+                .windows(2)
+                .find(|w| w[0] == "--project")
+                .map(|w| w[1].clone())
+                .unwrap_or_else(|| format!("{}_{}", default_name, ts % 100000));
 
-    let source_val: Value = serde_json::from_str(
-        &fs::read_to_string(&source_path)
-            .with_context(|| format!("读取 {:?} 失败", source_path))?,
-    )?;
-    let bom_val: Value = serde_json::from_str(
-        &fs::read_to_string(&bom_path)
-            .with_context(|| format!("读取 {:?} 失败", bom_path))?,
-    )?;
-
-    let plans = build_component_plans(&source_val, &bom_val)?;
-
-    // 获取存活的嘉立创 EDA 会话
-    let sess_env = run_lceda(&["session", "list"], None)?;
-    let sessions: Vec<SessionInfo> = serde_json::from_value(sess_env.value)?;
-    let sid = sessions
-        .into_iter()
-        .find(|s| s.status == "alive")
-        .map(|s| s.session_id)
-        .ok_or_else(|| anyhow!("未找到存活的嘉立创 EDA 会话，请先打开嘉立创 EDA 专业版"))?;
-
-    let payload = json!({
-        "projectName": project_name,
-        "components": plans,
-    })
-    .to_string();
-
-    let env = run_lceda(
-        &[
-            "invoke",
-            "--session",
-            &sid,
-            "--code-file",
-            "-",
-            "--args",
-            &payload,
-            "--timeout",
-            "120000",
-        ],
-        Some(LCEDA_BUILD_JS),
-    )?;
-
-    let out_dir = example_dir.join("pcb/out");
-    fs::create_dir_all(&out_dir)?;
-    let report_path = out_dir.join("lceda_build_report.json");
-    let report_str = serde_json::to_string_pretty(&env.value)?;
-    fs::write(&report_path, &report_str)?;
-    println!("{}", report_str);
+            let source_val: Value = serde_json::from_str(&fs::read_to_string(
+                example_dir.join("schematic/out/source.json"),
+            )?)?;
+            let bom_val: Value = serde_json::from_str(&fs::read_to_string(
+                example_dir.join("bom/out/bom.resolved.json"),
+            )?)?;
+            let plans = build_component_plans(&source_val, &bom_val)?;
+            let payload = json!({ "projectName": project_name, "components": plans });
+            let val = invoke_js(LCEDA_BUILD_JS, Some(&payload), "120000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("lceda_build_report.json"), &out_str)?;
+            println!("{}", out_str);
+        }
+        "export" => {
+            let val = invoke_js(LCEDA_EXPORT_BOARD_JS, None, "60000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("board.json"), &out_str)?;
+            println!(
+                "已导出 board.json (components={}, tracks={}, vias={}, pours={})",
+                val["components"].as_array().map(|a| a.len()).unwrap_or(0),
+                val["tracks"].as_array().map(|a| a.len()).unwrap_or(0),
+                val["vias"].as_array().map(|a| a.len()).unwrap_or(0),
+                val["pours"].as_array().map(|a| a.len()).unwrap_or(0)
+            );
+        }
+        "apply-rules" => {
+            let rules_path = example_dir.join("rules/out/rules.native.json");
+            let rules_val: Value = serde_json::from_str(
+                &fs::read_to_string(&rules_path)
+                    .with_context(|| format!("读取 {:?} 失败，请先运行 rust-rules compile", rules_path))?,
+            )?;
+            let val = invoke_js(LCEDA_APPLY_RULES_JS, Some(&rules_val), "60000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("apply_rules_report.json"), &out_str)?;
+            println!("{}", out_str);
+        }
+        "route" => {
+            let rules_path = example_dir.join("rules/out/rules.native.json");
+            let rules_val: Value = if rules_path.exists() {
+                serde_json::from_str(&fs::read_to_string(&rules_path)?)?
+            } else {
+                json!({ "router": {} })
+            };
+            let val = invoke_js(LCEDA_ROUTE_JS, Some(&rules_val), "300000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("route_report.json"), &out_str)?;
+            println!("{}", out_str);
+        }
+        other => bail!("未知子命令: {}", other),
+    }
 
     Ok(())
 }

@@ -1,0 +1,40 @@
+board_name: ne5532_amp
+
+native:
+  default_track_width_mil: 10.0
+  default_clearance_mil: 8.0
+  via_diameter_mil: 24.0
+  via_drill_mil: 12.0
+  net_classes:
+    - name: POWER
+      nets: ["VCC_5V", "VEE_N5V"]
+      track_width_mil: 20.0
+      clearance_mil: 10.0
+    - name: AGND_CLASS
+      nets: ["AGND", "GND"]
+      track_width_mil: 20.0
+      clearance_mil: 10.0
+    - name: ANALOG_SIG
+      nets: ["VIN1", "VIN2", "VMID", "VOUT", "U1A_IN_N", "U1A_IN_P", "U1B_IN_N", "U1B_IN_P"]
+      track_width_mil: 10.0
+      clearance_mil: 8.0
+
+router:
+  layers: [1, 2]
+  pour_net: AGND
+  pour_layer: 2
+
+custom:
+  enforce_45_90_angles: true
+  forbid_trace_under_component: true
+  grid_mil: 50.0
+  max_vias_per_net: 4
+  decoupling_checks:
+    - cap: C_DEC_POS
+      target_ic: U1
+      net: VCC_5V
+      max_dist_mil: 650.0
+    - cap: C_DEC_NEG
+      target_ic: U1
+      net: VEE_N5V
+      max_dist_mil: 850.0
