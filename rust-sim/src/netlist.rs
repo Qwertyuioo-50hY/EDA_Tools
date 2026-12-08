@@ -218,18 +218,19 @@ pub fn generate_spice_netlist(
                 lines.push(format!("{} {} {} {}", spice_name, n1, n2, format_spice_value(c_val)));
             }
             "simple_chip" => {
-                let ic_cfg = cfg.ic_models.get(name).with_context(|| {
-                    format!("sim.config.json 的 ic_models 中缺少芯片 {} 的模型映射", name)
-                })?;
-                let mut pin_nets = Vec::new();
-                for pin_key in &ic_cfg.pin_order {
-                    let pin_num: i64 = pin_key.parse().with_context(|| {
-                        format!("无效的 pin_order 编号: {}", pin_key)
-                    })?;
-                    let pid = find_port(&comp_ports, pin_num)?;
-                    pin_nets.push(resolve_port_net(pid));
+                if let Some(ic_cfg) = cfg.ic_models.get(name) {
+                    let mut pin_nets = Vec::new();
+                    for pin_key in &ic_cfg.pin_order {
+                        let pin_num: i64 = pin_key.parse().with_context(|| {
+                            format!("无效的 pin_order 编号: {}", pin_key)
+                        })?;
+                        let pid = find_port(&comp_ports, pin_num)?;
+                        pin_nets.push(resolve_port_net(pid));
+                    }
+                    lines.push(format!("X{} {} {}", name, pin_nets.join(" "), ic_cfg.subckt));
+                } else {
+                    lines.push(format!("* [SKIP CONNECTOR/NO_MODEL] {}", name));
                 }
-                lines.push(format!("X{} {} {}", name, pin_nets.join(" "), ic_cfg.subckt));
             }
             other => {
                 lines.push(format!("* [SKIP] {} (ftype={})", name, other));

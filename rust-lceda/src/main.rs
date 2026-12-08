@@ -367,6 +367,75 @@ return {
 };
 "#;
 
+const LCEDA_SYNC_PCB_JS: &str = r#"
+const { components } = __CLI__.args;
+const existing = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+const existingMap = new Map();
+for (const c of existing) {
+  existingMap.set(String(c.getState_Designator() || ''), c);
+}
+
+let addedCount = 0;
+let updatedCount = 0;
+let slot = 0;
+
+let replacedCount = 0;
+
+for (const c of components) {
+  let comp = existingMap.get(c.designator);
+  // 若已有器件的立创料号变更（如贴片电容换电解电容），自动删除旧封装并按原位置替换为新封装
+  if (comp && String(comp.getState_SupplierId?.() || '') !== c.lcsc_id) {
+    const ox = Number(comp.getState_X());
+    const oy = Number(comp.getState_Y());
+    await eda.pcb_PrimitiveComponent.delete(comp.getState_PrimitiveId());
+    const devRef = { libraryUuid: c.library_uuid, uuid: c.device_uuid };
+    comp = await eda.pcb_PrimitiveComponent.create(devRef, 1, ox, oy, 0);
+    if (!comp) throw new Error('替换封装失败: ' + c.designator + ' (' + c.lcsc_id + ')');
+    comp.setState_Designator(c.designator);
+    await comp.done();
+    replacedCount++;
+  } else if (!comp) {
+    const devRef = { libraryUuid: c.library_uuid, uuid: c.device_uuid };
+    const x = 1400 + (slot % 4) * 250;
+    const y = 200 + Math.floor(slot / 4) * 250;
+    slot++;
+    comp = await eda.pcb_PrimitiveComponent.create(devRef, 1, x, y, 0);
+    if (!comp) throw new Error('增量放置封装失败: ' + c.designator + ' (' + c.lcsc_id + ')');
+    comp.setState_Designator(c.designator);
+    await comp.done();
+    addedCount++;
+  } else {
+    updatedCount++;
+  }
+
+  // 刷新该器件全部焊盘的网表连接
+  const pads = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(comp.getState_PrimitiveId());
+  for (const pad of pads || []) {
+    const pNum = String(pad.getState_PadNumber());
+    const netName = c.pin_nets[pNum];
+    if (!netName) continue;
+    pad.setState_Net(netName);
+    await pad.done();
+  }
+}
+
+const allNets = await eda.pcb_Net.getAllNetsName();
+const ratlines = await eda.pcb_Document.getRatlines();
+const pcbCompIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId();
+const saved = await eda.pcb_Document.save();
+
+return {
+  addedCount,
+  replacedCount,
+  updatedCount,
+  pcbComponentCount: Array.isArray(pcbCompIds) ? pcbCompIds.length : 0,
+  netCount: Array.isArray(allNets) ? allNets.length : 0,
+  nets: allNets,
+  ratlineCount: ratlines?.total ?? (ratlines?.items?.length || 0),
+  saved
+};
+"#;
+
 const LCEDA_EXPORT_BOARD_JS: &str = r#"
 const nets = (await eda.pcb_Net.getAllNetsName()) || [];
 const compsRaw = (await eda.pcb_PrimitiveComponent.getAll()) || [];
@@ -743,6 +812,20 @@ fn main() -> Result<()> {
             let val = invoke_js(LCEDA_BUILD_JS, Some(&payload), "120000")?;
             let out_str = serde_json::to_string_pretty(&val)?;
             fs::write(pcb_out.join("lceda_build_report.json"), &out_str)?;
+            println!("{}", out_str);
+        }
+        "sync-pcb" => {
+            let source_val: Value = serde_json::from_str(&fs::read_to_string(
+                example_dir.join("schematic/out/source.json"),
+            )?)?;
+            let bom_val: Value = serde_json::from_str(&fs::read_to_string(
+                example_dir.join("bom/out/bom.resolved.json"),
+            )?)?;
+            let plans = build_component_plans(&source_val, &bom_val)?;
+            let payload = json!({ "components": plans });
+            let val = invoke_js(LCEDA_SYNC_PCB_JS, Some(&payload), "120000")?;
+            let out_str = serde_json::to_string_pretty(&val)?;
+            fs::write(pcb_out.join("lceda_sync_report.json"), &out_str)?;
             println!("{}", out_str);
         }
         "export" => {

@@ -1,9 +1,16 @@
 {
-  "description": "NE5532 双运放（前级1:1反相加法器 + 后级5.1x反相放大器）可调参数",
+  "description": "NE5532 双运放完整板（DC12V -> LM7805 +5V + TC7660 -5V -> 双运放加法+反相放大，电源大容量采用100uF电解电容）",
+  "power_gen": {
+    "C_in_12v": "100uF",
+    "C_in_dec": "100nF",
+    "C_5v_out": "100uF",
+    "C_pump": "10uF",
+    "C_n5v_out": "100uF"
+  },
   "power": {
-    "C_bulk_pos": "10uF",
+    "C_bulk_pos": "100uF",
     "C_dec_pos": "100nF",
-    "C_bulk_neg": "10uF",
+    "C_bulk_neg": "100uF",
     "C_dec_neg": "100nF",
     "R_gnd_bridge": "0.01ohm"
   },

@@ -1,0 +1,10 @@
+* Generic Ngspice Behavioral Macro-Model for LM7805 (+5V Linear Regulator)
+* Pin 1: VIN, Pin 2: GND, Pin 3: VOUT
+.SUBCKT LM7805 1 2 3
+* Quiescent current (~5mA)
+IQ 1 2 5m
+* Regulated +5.0V output with dropout behavior (min(5.0, max(0, V(1,2)-2.0)))
+B_REG N_INT 2 V = min(5.0, max(0.0, V(1,2) - 2.0))
+* Typical closed-loop output impedance (~50mOhm)
+ROUT N_INT 3 0.05
+.ENDS LM7805

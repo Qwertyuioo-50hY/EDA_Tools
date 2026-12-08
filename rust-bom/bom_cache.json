@@ -1,5 +1,16 @@
 {
   "entries": {
+    "capacitor:1.000000e-4|electrolytic|v=25|lceda": {
+      "lcsc_id": "C47873",
+      "mfr": "KM107M025D11RR0VH2FP0",
+      "package": "插件,D5xL11mm",
+      "description": "1000hrs@105℃ 100mA@120Hz 100uF 11mm 25V 2mm 5mm ±20% 插件,D5xL11mm Aluminum Electrolytic Capacitors - Leaded ROHS",
+      "price_usd": 0.0161,
+      "stock": 118941,
+      "is_basic": false,
+      "tolerance": 0.2,
+      "voltage_v": 25.0
+    },
     "capacitor:1.000000e-5|pkg=0805|v=16|tol=0.2": {
       "lcsc_id": "C190442",
       "mfr": "0805X106M250NT",
@@ -34,15 +45,15 @@
       "voltage_v": 50.0
     },
     "capacitor:1.000000e-7|pkg=0805|v=16|tol=0.2|lceda": {
-      "lcsc_id": "C49678",
-      "mfr": "CC0805KRX7R9BB104",
+      "lcsc_id": "C2169363",
+      "mfr": "AC0805KRX7R7BB104",
       "package": "0805",
-      "description": "100nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
-      "price_usd": 0.015,
-      "stock": -1,
-      "is_basic": true,
+      "description": "100nF 16V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "price_usd": 0.0188,
+      "stock": 36460,
+      "is_basic": false,
       "tolerance": 0.1,
-      "voltage_v": 50.0
+      "voltage_v": 16.0
     },
     "capacitor:2.200000e-11|pkg=0805|v=16|tol=0.2": {
       "lcsc_id": "C107123",
@@ -56,15 +67,26 @@
       "voltage_v": 500.0
     },
     "capacitor:2.200000e-11|pkg=0805|v=16|tol=0.2|lceda": {
-      "lcsc_id": "C107123",
-      "mfr": "CC0805JRNPOBBN220",
+      "lcsc_id": "C1804",
+      "mfr": "CL21C220JBANNNC",
       "package": "0805",
-      "description": "22pF 500V NP0 ±5% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
-      "price_usd": 0.0121,
-      "stock": 22127,
-      "is_basic": false,
+      "description": "22pF 50V C0G ±5% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "price_usd": 0.0183,
+      "stock": -1,
+      "is_basic": true,
       "tolerance": 0.05,
-      "voltage_v": 500.0
+      "voltage_v": 50.0
+    },
+    "chip:J1:DC-005-5A-2.0|chip|lceda": {
+      "lcsc_id": "C381116",
+      "mfr": "DC-005-5A-2.0",
+      "package": "THT/SMD",
+      "description": "Direct LCSC part C381116 (DC-005-5A-2.0)",
+      "price_usd": 0.0,
+      "stock": -1,
+      "is_basic": false,
+      "tolerance": null,
+      "voltage_v": null
     },
     "chip:U1:NE5532|chip": {
       "lcsc_id": "C7426",
@@ -82,9 +104,31 @@
       "mfr": "NE5532DR",
       "package": "SOIC-8",
       "description": "-15V~15V 0℃~+70℃ 100dB 10MHz 10nA 16mA 1uA 2 30V 38mA 500uV 5nV/√Hz@1kHz 5uV/℃ 9V/us SOIC-8 Operational Amplifier ROHS",
-      "price_usd": 0.1064,
-      "stock": 200046,
+      "price_usd": 0.1081,
+      "stock": 196590,
       "is_basic": true,
+      "tolerance": null,
+      "voltage_v": null
+    },
+    "chip:U2:L7805CDT|chip|lceda": {
+      "lcsc_id": "C7394043",
+      "mfr": "L7805CDT(UMW)",
+      "package": "TO-252",
+      "description": "-40℃~+105℃ 1 1.2A 35V 5V 6mA Fixed Over Current Protection、Over Temperature Protection Positive TO-252 Voltage Regulators - Linear, Low Drop Out (LDO) Regulators ROHS",
+      "price_usd": 0.1063,
+      "stock": 59626,
+      "is_basic": false,
+      "tolerance": null,
+      "voltage_v": null
+    },
+    "chip:U3:TC7660EOA713|chip|lceda": {
+      "lcsc_id": "C7028",
+      "mfr": "TC7660EOA713",
+      "package": "SOIC-8",
+      "description": "-10V~-1.5V -40℃~+85℃@(TA) 1 1.5V~10V 10kHz 20mA 80uA Built-in Fixed Inverting No SOIC-8 DC-DC Converters ROHS",
+      "price_usd": 1.0458,
+      "stock": 4846,
+      "is_basic": false,
       "tolerance": null,
       "voltage_v": null
     },

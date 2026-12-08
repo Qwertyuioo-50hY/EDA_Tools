@@ -1,0 +1,18 @@
+* Generic Ngspice Behavioral Macro-Model for TC7660 Charge-Pump Voltage Inverter
+* Standard SOIC-8 Pinout:
+* 1: NC, 2: CAP+, 3: GND, 4: CAP-, 5: VOUT (-V+), 6: LV, 7: OSC, 8: V+
+.SUBCKT TC7660 1 2 3 4 5 6 7 8
+* High-impedance tie for floating/aux pins to avoid singular matrix
+R_NC1 1 3 100Meg
+R_CP  2 3 1Meg
+R_CN  4 3 1Meg
+R_LV  6 3 100Meg
+R_OSC 7 3 100Meg
+
+* Quiescent supply current (~0.5mA)
+IQ 8 3 0.5m
+
+* Ideal voltage inversion with typical 55-ohm charge-pump output resistance
+B_INV N_OUT 3 V = -V(8,3)
+ROUT  N_OUT 5 55
+.ENDS TC7660

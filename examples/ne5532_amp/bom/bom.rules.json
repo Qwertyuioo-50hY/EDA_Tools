@@ -1,5 +1,4 @@
 {
-  "usd_to_cny": 7.25,
   "min_stock": 100,
   "bind_lceda": true,
   "resistor": {
@@ -10,12 +9,29 @@
   "capacitor": {
     "package": "0805",
     "min_voltage": 16,
-    "max_tolerance": 0.2
+    "max_tolerance": 0.2,
+    "electrolytic_threshold_uf": 47.0,
+    "electrolytic_min_voltage": 25.0
+  },
+  "inductor": {
+    "preferred_packages": ["1206", "0805"]
   },
   "chips": {
     "U1": {
       "query": "NE5532DR",
       "preferred_lcsc": "C7426"
+    },
+    "U2": {
+      "query": "L7805CDT",
+      "preferred_lcsc": "C7394043"
+    },
+    "U3": {
+      "query": "TC7660EOA713",
+      "preferred_lcsc": "C7028"
+    },
+    "J1": {
+      "query": "DC-005-5A-2.0",
+      "preferred_lcsc": "C381116"
     }
   }
 }

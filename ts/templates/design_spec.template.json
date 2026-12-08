@@ -1,0 +1,50 @@
+{
+  "project": "example_project",
+  "modules": [
+    {
+      "id": "power_stage",
+      "core_circuit": {
+        "description": "DC 12V 输入经 LM7805 输出 +5V，再由 TC7660 电荷泵反相输出 -5V",
+        "chips": [
+          {
+            "designator": "U2",
+            "part": "L7805CDT",
+            "lcsc_id": "C7394043",
+            "datasheet": "https://item.szlcsc.com/datasheet/L7805CDT"
+          },
+          {
+            "designator": "U3",
+            "part": "TC7660EOA713",
+            "lcsc_id": "C7028",
+            "datasheet": "https://ww1.microchip.com/downloads/en/DeviceDoc/21465C.pdf"
+          }
+        ]
+      },
+      "auxiliary_circuit": {
+        "protection": [
+          "入口 100uF/25V 电解电容 + 100nF 贴片滤波",
+          "输出 ±5V 100uF/25V 电解电容储能 + 100nF 退耦"
+        ],
+        "indicators": []
+      },
+      "api": {
+        "inputs": ["P12V", "GND"],
+        "outputs": ["P5V", "N5V", "AGND"]
+      },
+      "pcb_rules": {
+        "trace_width_mil": 10,
+        "power_width_mil": 20,
+        "clearance_mil": 8,
+        "differential_pairs": [],
+        "align_strategy": "chip_bilateral"
+      },
+      "bom_rules": {
+        "resistor_pkg": "0805",
+        "capacitor_pkg": "0805",
+        "power_bulk_cap_type": "electrolytic",
+        "inductor_pkg_priority": ["1206", "0805"],
+        "require_lceda_hit": true
+      }
+    }
+  ]
+}

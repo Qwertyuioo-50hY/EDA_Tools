@@ -356,6 +356,200 @@ pub fn filter_and_group_components(
     blocks
 }
 
+/// 自研“芯片两侧引脚对齐布局”（v10 做减法方案）：
+/// 不追求极限最短数学线长，而是根据核心芯片各引脚的物理左右方位，
+/// 将对应分组整齐对齐地排布在芯片左、右两侧，预留顺畅走线通道，并统一平移至原点 (0,0) + 小圆角板框。
+pub fn bilateral_pin_aligned_layout(
+    components: &[BoardComponent],
+    mut blocks: Vec<MacroBlock>,
+    board_cfg: &BoardOutlineConfig,
+    cfg: &GroupingConfig,
+) -> GroupAlignResult {
+    let grid = cfg.grid_mil.max(10.0);
+    let side_gap = cfg.group_gap_mil;
+    let row_gap = cfg.pitch_y_mil;
+
+    // 1. 建立 核心芯片非地网络 -> (ic_designator, side: -1 左 / +1 右, rel_y) 映射
+    let mut net_to_ic_side: HashMap<String, (String, i32, f64)> = HashMap::new();
+    for c in components {
+        if c.pads.len() < cfg.ic_min_pins {
+            continue;
+        }
+        for p in &c.pads {
+            if p.net.is_empty() {
+                continue;
+            }
+            let side = if p.x < c.x { -1 } else { 1 };
+            let rel_y = p.y - c.y;
+            net_to_ic_side
+                .entry(p.net.clone())
+                .or_insert_with(|| (c.designator.clone(), side, rel_y));
+        }
+    }
+
+    // 2. 分离核心 IC 块与外围分组块，按归属芯片与左右侧分类
+    let mut ic_indices: Vec<usize> = Vec::new();
+    let mut left_of_ic: HashMap<String, Vec<(usize, f64)>> = HashMap::new();
+    let mut right_of_ic: HashMap<String, Vec<(usize, f64)>> = HashMap::new();
+    let mut loose_blocks: Vec<usize> = Vec::new();
+
+    for (idx, b) in blocks.iter().enumerate() {
+        if b.is_core_ic {
+            ic_indices.push(idx);
+        } else if let Some((ic_des, side, rel_y)) = net_to_ic_side.get(&b.group_net) {
+            if *side < 0 {
+                left_of_ic.entry(ic_des.clone()).or_default().push((idx, *rel_y));
+            } else {
+                right_of_ic.entry(ic_des.clone()).or_default().push((idx, *rel_y));
+            }
+        } else {
+            loose_blocks.push(idx);
+        }
+    }
+
+    // 3. 为每个核心芯片子域排布：左侧竖列（严格 X 对齐）| 核心芯片 | 右侧竖列（严格 X 对齐）
+    let mut cursor_y = 0.0_f64;
+
+    for ic_idx in ic_indices {
+        let ic_des = blocks[ic_idx].group_net.clone();
+        let ic_w = blocks[ic_idx].width;
+        let ic_h = blocks[ic_idx].height;
+
+        let mut left_list = left_of_ic.remove(&ic_des).unwrap_or_default();
+        let mut right_list = right_of_ic.remove(&ic_des).unwrap_or_default();
+        // 按对应芯片引脚的 Y 坐标自上而下排序，保证走线平行顺畅不交叉
+        left_list.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        right_list.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        let max_left_w = left_list
+            .iter()
+            .map(|(i, _)| blocks[*i].width)
+            .fold(0.0_f64, f64::max);
+        let max_right_w = right_list
+            .iter()
+            .map(|(i, _)| blocks[*i].width)
+            .fold(0.0_f64, f64::max);
+
+        let left_h: f64 = left_list.iter().map(|(i, _)| blocks[*i].height).sum::<f64>()
+            + if left_list.len() > 1 {
+                (left_list.len() - 1) as f64 * row_gap
+            } else {
+                0.0
+            };
+        let right_h: f64 = right_list.iter().map(|(i, _)| blocks[*i].height).sum::<f64>()
+            + if right_list.len() > 1 {
+                (right_list.len() - 1) as f64 * row_gap
+            } else {
+                0.0
+            };
+        let domain_h = ic_h.max(left_h).max(right_h);
+        let domain_center_y = snap(cursor_y + domain_h / 2.0, grid);
+
+        // 芯片中心 X（预留左侧列宽度 + 走线通道）
+        let ic_x = snap(
+            if max_left_w > 0.0 {
+                max_left_w + side_gap + ic_w / 2.0
+            } else {
+                ic_w / 2.0
+            },
+            grid,
+        );
+        blocks[ic_idx].x = ic_x;
+        blocks[ic_idx].y = domain_center_y;
+
+        // 左侧列：严格 X 对齐，自上而下等距排布
+        if !left_list.is_empty() {
+            let col_x = snap(ic_x - ic_w / 2.0 - side_gap - max_left_w / 2.0, grid);
+            let mut y_top = domain_center_y + left_h / 2.0;
+            for (bi, _) in left_list {
+                let bh = blocks[bi].height;
+                blocks[bi].x = col_x;
+                blocks[bi].y = snap(y_top - bh / 2.0, grid);
+                y_top -= bh + row_gap;
+            }
+        }
+
+        // 右侧列：严格 X 对齐，自上而下等距排布
+        if !right_list.is_empty() {
+            let col_x = snap(ic_x + ic_w / 2.0 + side_gap + max_right_w / 2.0, grid);
+            let mut y_top = domain_center_y + right_h / 2.0;
+            for (bi, _) in right_list {
+                let bh = blocks[bi].height;
+                blocks[bi].x = col_x;
+                blocks[bi].y = snap(y_top - bh / 2.0, grid);
+                y_top -= bh + row_gap;
+            }
+        }
+
+        cursor_y += domain_h + side_gap;
+    }
+
+    // 4. 其余未直接挂在多脚芯片上的独立组（如电源入口/地桥接）排在上方整齐一行
+    let mut lx = 0.0_f64;
+    for bi in loose_blocks {
+        let bw = blocks[bi].width;
+        let bh = blocks[bi].height;
+        blocks[bi].x = snap(lx + bw / 2.0, grid);
+        blocks[bi].y = snap(cursor_y + bh / 2.0, grid);
+        lx += bw + side_gap;
+    }
+
+    // 5. 统一平移至原点 (0, 0) + 覆盖全部器件的小圆角板框
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    for b in &blocks {
+        for m in &b.members {
+            let ax = b.x + m.rel_x;
+            let ay = b.y + m.rel_y;
+            min_x = min_x.min(ax - m.half_w);
+            min_y = min_y.min(ay - m.half_h);
+        }
+    }
+
+    let ox = board_cfg.origin[0];
+    let oy = board_cfg.origin[1];
+    let margin = board_cfg.margin_mil;
+    let shift_x = snap(ox + margin - min_x, grid);
+    let shift_y = snap(oy + margin - min_y, grid);
+
+    let mut placements = Vec::new();
+    let mut final_max_x = ox;
+    let mut final_max_y = oy;
+
+    for b in &mut blocks {
+        b.x += shift_x;
+        b.y += shift_y;
+        for m in &b.members {
+            let px = b.x + m.rel_x;
+            let py = b.y + m.rel_y;
+            final_max_x = final_max_x.max(px + m.half_w);
+            final_max_y = final_max_y.max(py + m.half_h);
+            placements.push(PlacedComp {
+                designator: m.designator.clone(),
+                x: (px * 10.0).round() / 10.0,
+                y: (py * 10.0).round() / 10.0,
+                rotation: m.rotation,
+                layer: m.layer,
+                group: b.block_id.clone(),
+            });
+        }
+    }
+
+    GroupAlignResult {
+        grid_mil: grid,
+        group_count: blocks.len(),
+        board_outline: BoardOutlineSpec {
+            origin_x: ox,
+            origin_y: oy,
+            width: snap((final_max_x + margin) - ox, grid),
+            height: snap((final_max_y + margin) - oy, grid),
+            corner_radius_mil: board_cfg.corner_radius_mil,
+        },
+        macro_blocks: blocks,
+        placements,
+    }
+}
+
 /// 将筛选出的所有 MacroBlock 整齐排布到原点附近，并生成左下角在原点 (0,0) 的圆角板框参数
 pub fn pack_blocks_near_origin(
     mut blocks: Vec<MacroBlock>,

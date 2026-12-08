@@ -7,7 +7,8 @@ use anyhow::{bail, Context, Result};
 use cache::BomCache;
 use config::BomRules;
 use jlcsearch::{
-    search_capacitor_candidates, search_chip, search_resistor_candidates, SelectedPart,
+    search_capacitor_candidates, search_chip, search_inductor_candidates,
+    search_resistor_candidates, SelectedPart,
 };
 use lceda::{batch_bind_lcsc_ids, LcedaBinding};
 use serde::Serialize;
@@ -20,7 +21,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 struct BomGroup {
     key: String,
-    kind: String, // resistor / capacitor / chip
+    kind: String, // resistor / capacitor / inductor / chip
     display_value: String,
     numeric_value: Option<f64>,
     designators: Vec<String>,
@@ -38,10 +39,6 @@ struct BomLine {
     package: String,
     is_basic: bool,
     stock: i64,
-    unit_price_usd: f64,
-    unit_price_cny: f64,
-    subtotal_usd: f64,
-    subtotal_cny: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     lceda: Option<LcedaBinding>,
     description: String,
@@ -50,11 +47,8 @@ struct BomLine {
 #[derive(Debug, Serialize)]
 struct BomReport {
     example: String,
-    usd_to_cny: f64,
     total_unique_parts: usize,
     total_components: usize,
-    total_price_usd: f64,
-    total_price_cny: f64,
     lceda_bound_count: usize,
     items: Vec<BomLine>,
 }
@@ -126,6 +120,30 @@ fn aggregate_components(source_json: &Value) -> Result<Vec<BomGroup>> {
                     .designators
                     .push(name);
             }
+            "simple_inductor" => {
+                let l = item
+                    .get("inductance")
+                    .and_then(|v| v.as_f64())
+                    .context(format!("电感 {} 缺少 inductance", name))?;
+                let disp = item
+                    .get("display_inductance")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("{:e}H", l));
+                let key = format!("inductor:{:.6e}", l);
+                groups
+                    .entry(key.clone())
+                    .or_insert_with(|| BomGroup {
+                        key,
+                        kind: "inductor".to_string(),
+                        display_value: disp,
+                        numeric_value: Some(l),
+                        designators: Vec::new(),
+                        chip_name: None,
+                    })
+                    .designators
+                    .push(name);
+            }
             "simple_chip" => {
                 let mpn = item
                     .get("manufacturer_part_number")
@@ -151,10 +169,6 @@ fn aggregate_components(source_json: &Value) -> Result<Vec<BomGroup>> {
     }
 
     Ok(groups.into_values().collect())
-}
-
-fn round4(v: f64) -> f64 {
-    (v * 10000.0).round() / 10000.0
 }
 
 fn main() -> Result<()> {
@@ -200,17 +214,34 @@ fn main() -> Result<()> {
     let mut candidate_groups: Vec<(BomGroup, String, Vec<SelectedPart>)> = Vec::new();
 
     for grp in groups {
+        let is_elec = grp.kind == "capacitor"
+            && grp.numeric_value.unwrap_or(0.0) >= rules.capacitor.electrolytic_threshold_uf * 1e-6;
+
         let cache_key = match grp.kind.as_str() {
             "resistor" => format!(
                 "{}|pkg={}|tol={}|lceda",
                 grp.key, rules.resistor.package, rules.resistor.max_tolerance
             ),
-            "capacitor" => format!(
-                "{}|pkg={}|v={}|tol={}|lceda",
+            "capacitor" => {
+                if is_elec {
+                    format!(
+                        "{}|electrolytic|v={}|lceda",
+                        grp.key, rules.capacitor.electrolytic_min_voltage
+                    )
+                } else {
+                    format!(
+                        "{}|pkg={}|v={}|tol={}|lceda",
+                        grp.key,
+                        rules.capacitor.package,
+                        rules.capacitor.min_voltage,
+                        rules.capacitor.max_tolerance
+                    )
+                }
+            }
+            "inductor" => format!(
+                "{}|pkgs={}|lceda",
                 grp.key,
-                rules.capacitor.package,
-                rules.capacitor.min_voltage,
-                rules.capacitor.max_tolerance
+                rules.inductor.preferred_packages.join(",")
             ),
             "chip" => format!("{}|chip|lceda", grp.key),
             _ => grp.key.clone(),
@@ -231,11 +262,26 @@ fn main() -> Result<()> {
                 }
                 "capacitor" => {
                     let farads = grp.numeric_value.unwrap();
+                    let min_v = if is_elec {
+                        rules.capacitor.electrolytic_min_voltage
+                    } else {
+                        rules.capacitor.min_voltage
+                    };
                     search_capacitor_candidates(
                         farads,
                         &rules.capacitor.package,
-                        rules.capacitor.min_voltage,
+                        min_v,
                         rules.capacitor.max_tolerance,
+                        rules.min_stock,
+                        is_elec,
+                        8,
+                    )?
+                }
+                "inductor" => {
+                    let h = grp.numeric_value.unwrap();
+                    search_inductor_candidates(
+                        h,
+                        &rules.inductor.preferred_packages,
                         rules.min_stock,
                         8,
                     )?
@@ -256,7 +302,7 @@ fn main() -> Result<()> {
         candidate_groups.push((grp, cache_key, cands));
     }
 
-    // 批量调用嘉立创 CLI 校验候选列表，优先选用嘉立创系统库自带且价格最低的料号
+    // 批量调用嘉立创 CLI 校验候选列表，优先选用嘉立创系统库自带且满足性能的最低价料号
     let lceda_map = if rules.bind_lceda && !no_lceda {
         let mut all_ids: Vec<String> = candidate_groups
             .iter()
@@ -289,17 +335,12 @@ fn main() -> Result<()> {
     cache.save(&cache_path)?;
 
     let mut items = Vec::new();
-    let mut total_usd = 0.0;
     let mut total_components = 0usize;
     let mut lceda_bound_count = 0usize;
 
     for (grp, part) in resolved_parts {
         let qty = grp.designators.len();
         total_components += qty;
-        let sub_usd = part.price_usd * qty as f64;
-        let unit_cny = part.price_usd * rules.usd_to_cny;
-        let sub_cny = sub_usd * rules.usd_to_cny;
-        total_usd += sub_usd;
 
         let binding = lceda_map.get(&part.lcsc_id).cloned();
         if binding.is_some() {
@@ -316,16 +357,11 @@ fn main() -> Result<()> {
             package: part.package,
             is_basic: part.is_basic,
             stock: part.stock,
-            unit_price_usd: round4(part.price_usd),
-            unit_price_cny: round4(unit_cny),
-            subtotal_usd: round4(sub_usd),
-            subtotal_cny: round4(sub_cny),
             lceda: binding,
             description: part.description,
         });
     }
 
-    let total_cny = total_usd * rules.usd_to_cny;
     let example_name = example_dir
         .file_name()
         .and_then(|s| s.to_str())
@@ -334,11 +370,8 @@ fn main() -> Result<()> {
 
     let report = BomReport {
         example: example_name,
-        usd_to_cny: rules.usd_to_cny,
         total_unique_parts: items.len(),
         total_components,
-        total_price_usd: round4(total_usd),
-        total_price_cny: round4(total_cny),
         lceda_bound_count,
         items,
     };
@@ -351,9 +384,8 @@ fn main() -> Result<()> {
     let json_str = serde_json::to_string_pretty(&report)?;
     fs::write(&json_path, &json_str)?;
 
-    // 导出标准 BOM CSV
     let mut csv = String::from(
-        "Designator,Qty,Type,Value,LCSC,MFR,Package,Basic,Stock,UnitUSD,UnitCNY,SubtotalUSD,SubtotalCNY,DeviceUUID\n",
+        "Designator,Qty,Type,Value,LCSC,MFR,Package,Basic,Stock,DeviceUUID\n",
     );
     for it in &report.items {
         let des = it.designators.join(" ");
@@ -363,7 +395,7 @@ fn main() -> Result<()> {
             .map(|b| b.device_uuid.as_str())
             .unwrap_or("");
         csv.push_str(&format!(
-            "\"{}\",{},{},\"{}\",{},{},{},{},{},{:.4},{:.4},{:.4},{:.4},{}\n",
+            "\"{}\",{},{},\"{}\",{},{},\"{}\",{},{},{}\n",
             des,
             it.qty,
             it.kind,
@@ -373,10 +405,6 @@ fn main() -> Result<()> {
             it.package,
             it.is_basic,
             it.stock,
-            it.unit_price_usd,
-            it.unit_price_cny,
-            it.subtotal_usd,
-            it.subtotal_cny,
             duuid
         ));
     }

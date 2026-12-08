@@ -53,6 +53,24 @@ struct CapacitorItem {
     tolerance_fraction: Option<f64>,
     voltage_rating: Option<f64>,
     package: Option<String>,
+    capacitor_type: Option<String>,
+    is_basic: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InductorResp {
+    inductors: Vec<InductorItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InductorItem {
+    lcsc: i64,
+    mfr: Option<String>,
+    description: Option<String>,
+    stock: Option<i64>,
+    price1: Option<f64>,
+    in_stock: Option<bool>,
+    package: Option<String>,
     is_basic: Option<bool>,
 }
 
@@ -204,19 +222,24 @@ pub fn search_resistor_candidates(
     )
 }
 
-/// 检索满足封装/耐压/精度/库存要求的电容候选列表（优先基础库，再按价格从低到高）
+/// 检索满足封装/耐压/精度/库存要求的电容候选列表（支持大容量自动选电解电容，按最低价排序）
 pub fn search_capacitor_candidates(
     farads: f64,
     package: &str,
     min_voltage: f64,
     max_tol: f64,
     min_stock: i64,
+    prefer_electrolytic: bool,
     limit: usize,
 ) -> Result<Vec<SelectedPart>> {
-    let url = format!(
-        "{}/capacitors/list.json?package={}&capacitance={:e}",
-        BASE_URL, package, farads
-    );
+    let url = if prefer_electrolytic {
+        format!("{}/capacitors/list.json?capacitance={:e}", BASE_URL, farads)
+    } else {
+        format!(
+            "{}/capacitors/list.json?package={}&capacitance={:e}",
+            BASE_URL, package, farads
+        )
+    };
     let resp: CapacitorResp = get_json_with_retry(&url)?;
 
     let mut in_stock_valid: Vec<SelectedPart> = Vec::new();
@@ -228,7 +251,12 @@ pub fn search_capacitor_candidates(
         if price <= 0.0 || volt < min_voltage {
             continue;
         }
-        if let Some(t) = item.tolerance_fraction {
+        if prefer_electrolytic {
+            let ctype = item.capacitor_type.as_deref().unwrap_or("");
+            if !ctype.eq_ignore_ascii_case("electrolytic") {
+                continue;
+            }
+        } else if let Some(t) = item.tolerance_fraction {
             if t > max_tol + 1e-9 {
                 continue;
             }
@@ -270,15 +298,84 @@ pub fn search_capacitor_candidates(
 
     if valid.is_empty() {
         bail!(
-            "未找到满足条件的电容: {:e}F, 封装={}, 耐压>={}V, 库存>={}",
+            "未找到满足条件的电容: {:e}F, electrolytic={}, 封装={}, 耐压>={}V",
             farads,
+            prefer_electrolytic,
             package,
-            min_voltage,
-            min_stock
+            min_voltage
         );
     }
     valid.truncate(limit);
     Ok(valid)
+}
+
+/// 检索电感候选列表：按封装优先级（优先 1206，最小 0805）且按最低价排序
+pub fn search_inductor_candidates(
+    henries: f64,
+    preferred_packages: &[String],
+    min_stock: i64,
+    limit: usize,
+) -> Result<Vec<SelectedPart>> {
+    for pkg in preferred_packages {
+        let url = format!(
+            "{}/inductors/list.json?package={}&inductance={:e}",
+            BASE_URL, pkg, henries
+        );
+        let Ok(resp) = get_json_with_retry::<InductorResp>(&url) else {
+            continue;
+        };
+        let mut in_stock_valid: Vec<SelectedPart> = Vec::new();
+        let mut fallback_valid: Vec<SelectedPart> = Vec::new();
+
+        for item in resp.inductors {
+            let Some(price) = item.price1 else { continue };
+            if price <= 0.0 {
+                continue;
+            }
+            let part = SelectedPart {
+                lcsc_id: format!("C{}", item.lcsc),
+                mfr: item.mfr.unwrap_or_default(),
+                package: item.package.unwrap_or_else(|| pkg.clone()),
+                description: item.description.unwrap_or_default(),
+                price_usd: price,
+                stock: item.stock.unwrap_or(-1),
+                is_basic: item.is_basic.unwrap_or(false),
+                tolerance: None,
+                voltage_v: None,
+            };
+            if item.in_stock.unwrap_or(false) && item.stock.unwrap_or(0) >= min_stock {
+                in_stock_valid.push(part);
+            } else if item.stock.is_none() {
+                fallback_valid.push(part);
+            }
+        }
+
+        let mut valid = if !in_stock_valid.is_empty() {
+            in_stock_valid
+        } else {
+            fallback_valid
+        };
+
+        if !valid.is_empty() {
+            valid.sort_by(|a, b| {
+                b.is_basic
+                    .cmp(&a.is_basic)
+                    .then_with(|| {
+                        a.price_usd
+                            .partial_cmp(&b.price_usd)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .then_with(|| b.stock.cmp(&a.stock))
+            });
+            valid.truncate(limit);
+            return Ok(valid);
+        }
+    }
+    bail!(
+        "未找到满足条件的电感: {:e}H, 封装优先级={:?}",
+        henries,
+        preferred_packages
+    )
 }
 
 /// 检索芯片（按指定 C 编号优先，否则按最低现货价格）
@@ -321,6 +418,18 @@ pub fn search_chip(
         {
             return Ok(exact);
         }
+        // 已明确指定 preferred_lcsc 时严格锁定该料号，交由嘉立创 CLI 绑定真实器件，禁止退化为无关搜索结果
+        return Ok(SelectedPart {
+            lcsc_id: pref.to_string(),
+            mfr: query.to_string(),
+            package: "THT/SMD".to_string(),
+            description: format!("Direct LCSC part {} ({})", pref, query),
+            price_usd: 0.0,
+            stock: -1,
+            is_basic: false,
+            tolerance: None,
+            voltage_v: None,
+        });
     }
 
     valid.sort_by(|a, b| {
